@@ -62,3 +62,66 @@ $$ language 'plpgsql';
 -- Create trigger to automatically update updated_at
 CREATE TRIGGER update_listings_updated_at BEFORE UPDATE ON listings
 FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- ============================================================
+-- Test 4: Stripe Connect Additions (idempotent)
+-- ============================================================
+
+-- Add status column to listings ('available' | 'sold')
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'available';
+
+DROP POLICY IF EXISTS "Anyone can update listing status" ON listings;
+CREATE POLICY "Anyone can update listing status" ON listings FOR UPDATE USING (true);
+
+-- Create sellers table for Stripe Connect onboarding
+CREATE TABLE IF NOT EXISTS sellers (
+  email VARCHAR(255) PRIMARY KEY,
+  stripe_account_id VARCHAR(255) NOT NULL,
+  charges_enabled BOOLEAN DEFAULT false,
+  onboarding_completed BOOLEAN DEFAULT false,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE sellers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view sellers" ON sellers;
+CREATE POLICY "Anyone can view sellers" ON sellers FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Anyone can insert sellers" ON sellers;
+CREATE POLICY "Anyone can insert sellers" ON sellers FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Anyone can update sellers" ON sellers;
+CREATE POLICY "Anyone can update sellers" ON sellers FOR UPDATE USING (true);
+
+-- Create orders table
+CREATE TABLE IF NOT EXISTS orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  listing_id UUID REFERENCES listings(id) ON DELETE SET NULL,
+  listing_title VARCHAR(255),
+  category VARCHAR(100),
+  buyer_email VARCHAR(255),
+  seller_email VARCHAR(255) NOT NULL,
+  stripe_account_id VARCHAR(255),
+  stripe_session_id VARCHAR(255) UNIQUE,
+  amount DECIMAL(10,2) NOT NULL,
+  platform_fee DECIMAL(10,2) NOT NULL,
+  status VARCHAR(50) DEFAULT 'completed',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_seller_email ON orders(seller_email);
+
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view orders" ON orders;
+CREATE POLICY "Anyone can view orders" ON orders FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Anyone can insert orders" ON orders;
+CREATE POLICY "Anyone can insert orders" ON orders FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Anyone can update orders" ON orders;
+CREATE POLICY "Anyone can update orders" ON orders FOR UPDATE USING (true);
+
+NOTIFY pgrst, 'reload schema';

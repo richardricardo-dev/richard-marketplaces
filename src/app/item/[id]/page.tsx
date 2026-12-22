@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ListingDetailView } from "@/components/ListingDetailView";
+import { BuyNowButton } from "@/components/BuyNowButton";
 import { getSupabaseClient } from "@/lib/supabase";
 import { Listing } from "@/types/marketplace";
 
@@ -13,6 +14,7 @@ const ListingDetailPage = () => {
   const listingId = params?.id;
 
   const [listing, setListing] = useState<Listing | null>(null);
+  const [sellerOnboarded, setSellerOnboarded] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,7 +43,20 @@ const ListingDetailPage = () => {
       if (fetchError) {
         setError(fetchError.message);
       } else {
-        setListing(data as Listing);
+        const fetchedListing = data as Listing;
+        setListing(fetchedListing);
+
+        const { data: sellerData } = await supabase
+          .from("sellers")
+          .select("onboarding_completed, charges_enabled")
+          .eq("email", fetchedListing.seller_email.trim().toLowerCase())
+          .maybeSingle();
+
+        setSellerOnboarded(
+          Boolean(
+            sellerData?.onboarding_completed || sellerData?.charges_enabled
+          )
+        );
       }
 
       setLoading(false);
@@ -54,29 +69,35 @@ const ListingDetailPage = () => {
     e.preventDefault();
     if (!listing) return;
 
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setMessageError("Supabase is not configured.");
-      return;
-    }
-
     setSending(true);
     setMessageError(null);
 
-    const { error: insertError } = await supabase.from("messages").insert({
-      listing_id: listing.id,
-      buyer_email: buyerEmail.trim(),
-      seller_email: listing.seller_email,
-      message: messageText.trim(),
-    });
+    try {
+      const res = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listingId: listing.id,
+          listingTitle: listing.title,
+          buyerEmail: buyerEmail.trim(),
+          sellerEmail: listing.seller_email,
+          message: messageText.trim(),
+        }),
+      });
 
-    if (insertError) {
-      setMessageError(insertError.message);
-    } else {
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to send message.");
+      }
+
       setMessageSent(true);
+    } catch (err) {
+      setMessageError(
+        err instanceof Error ? err.message : "Failed to send message."
+      );
+    } finally {
+      setSending(false);
     }
-
-    setSending(false);
   };
 
   return (
@@ -138,6 +159,35 @@ const ListingDetailPage = () => {
           }}
         >
           <div className="border-t border-gray-200 pt-4">
+            {listing.status === "sold" ? (
+              <div className="mb-4 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2.5">
+                <span className="text-xs font-medium text-red-700">
+                  This item has been sold.
+                </span>
+                <span className="rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  Sold
+                </span>
+              </div>
+            ) : sellerOnboarded ? (
+              <div className="mb-4">
+                <BuyNowButton listingId={listing.id} />
+              </div>
+            ) : (
+              <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs text-gray-600">
+                Seller has not connected Stripe yet. You can still message the
+                seller below, or{" "}
+                <Link
+                  href={`/connect?email=${encodeURIComponent(
+                    listing.seller_email
+                  )}`}
+                  className="font-medium text-violet-700 hover:underline"
+                >
+                  connect Stripe as this seller
+                </Link>
+                .
+              </div>
+            )}
+
             <h2 className="mb-3 text-sm font-semibold text-gray-900">
               Message Seller
             </h2>

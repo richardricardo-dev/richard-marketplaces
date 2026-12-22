@@ -15,6 +15,9 @@ const MarketplaceContent = () => {
   const viewMode = searchParams.get("view");
 
   const [listings, setListings] = useState<Listing[]>([]);
+  const [onboardedEmails, setOnboardedEmails] = useState<Set<string>>(
+    new Set()
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(
@@ -68,7 +71,13 @@ const MarketplaceContent = () => {
       query = query.ilike("seller_email", `%${sellerFilter.trim()}%`);
     }
 
-    const { data, error: fetchError } = await query;
+    const [{ data, error: fetchError }, { data: sellersData }] =
+      await Promise.all([
+        query,
+        supabase
+          .from("sellers")
+          .select("email, onboarding_completed, charges_enabled"),
+      ]);
 
     if (fetchError) {
       setError(fetchError.message);
@@ -76,6 +85,20 @@ const MarketplaceContent = () => {
     } else {
       setListings((data as Listing[]) ?? []);
     }
+
+    const onboarded = new Set<string>();
+    (sellersData ?? []).forEach(
+      (s: {
+        email: string;
+        onboarding_completed?: boolean;
+        charges_enabled?: boolean;
+      }) => {
+        if (s.onboarding_completed || s.charges_enabled) {
+          onboarded.add(s.email.trim().toLowerCase());
+        }
+      }
+    );
+    setOnboardedEmails(onboarded);
 
     setLoading(false);
   }, [selectedCategory, appliedSearch, viewMode, sellerFilter]);
@@ -210,7 +233,13 @@ const MarketplaceContent = () => {
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {listings.map((listing) => (
-              <ListingCard key={listing.id} listing={listing} />
+              <ListingCard
+                key={listing.id}
+                listing={listing}
+                isSellerOnboarded={onboardedEmails.has(
+                  listing.seller_email.trim().toLowerCase()
+                )}
+              />
             ))}
           </div>
         )}

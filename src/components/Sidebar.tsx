@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Tag, User } from "lucide-react";
+import { CreditCard, Tag, User } from "lucide-react";
 import { CATEGORIES } from "@/lib/constants";
 
 interface SidebarProps {
   selectedCategory?: string | null;
   onSelectCategory?: (category: string | null) => void;
-  activeNav?: "browse" | "create" | "yours";
+  activeNav?: "browse" | "create" | "yours" | "connect";
 }
 
 export const Sidebar = ({
@@ -49,6 +49,17 @@ export const Sidebar = ({
             >
               <Tag className="h-4 w-4 shrink-0 text-gray-500" />
               <span>Your listings</span>
+            </Link>
+            <Link
+              href="/connect"
+              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
+                activeNav === "connect"
+                  ? "bg-blue-50 font-medium text-blue-600"
+                  : "text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <CreditCard className="h-4 w-4 shrink-0 text-gray-500" />
+              <span>Connect with Stripe</span>
             </Link>
             <Link
               href="/create/item"
